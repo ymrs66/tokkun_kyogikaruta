@@ -1,6 +1,7 @@
 // test/widgets/match_screens_test.dart
 //
 // 実践練習の画面：開始画面・暗記／練習画面・結果画面・成績タブ・ホームの導線・画面サイズ・縦向き固定
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -11,6 +12,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tokkun_kyogikaruta/app.dart';
 import 'package:tokkun_kyogikaruta/domain/match_judge.dart';
 import 'package:tokkun_kyogikaruta/domain/match_plan.dart';
+import 'package:tokkun_kyogikaruta/domain/practice_record.dart';
+import 'package:tokkun_kyogikaruta/domain/rank_policy.dart';
 import 'package:tokkun_kyogikaruta/providers/game_provider.dart';
 import 'package:tokkun_kyogikaruta/providers/game_state.dart' show ElapsedClock;
 import 'package:tokkun_kyogikaruta/providers/match_state.dart';
@@ -344,7 +347,7 @@ void main() {
         if (cur.isKarafuda) {
           await tester.tap(find.text('見 送 り'));
         } else {
-          await tester.pump(const Duration(milliseconds: 1200));
+          await tester.pump(const Duration(milliseconds: 800)); // 実践練習の S は平均1.0秒以内
           await tester.tap(find.byKey(ValueKey('slot-${cur.slotIndex}')));
         }
         await tester.pump();
@@ -425,6 +428,32 @@ void main() {
       expect(m.phase, MatchPhase.idle);
       expect(find.text('反応練習'), findsOneWidget);
     });
+  });
+
+  testWidgets('成績画面：旧基準で保存した実践練習の最高記録は、今の基準のランクで表示（ギャラリーは残る）', (tester) async {
+    // 1.12.0 の基準で S と判定・保存された記録（100%・1.40秒 → 今の基準では A）
+    final old = PracticeRecord(
+      mode: PracticeMode.match, memorizeSec: 60, rank: Rank.S, accuracy: 100, avgMs: 1400,
+      successCount: 12, deduction: 0, totalQuestions: 17, karafudaPercent: 30,
+      otetsukiPenalty: true, timingVersion: 2, isReference: false,
+      sessionId: 'old', playedAt: DateTime(2026, 12, 1));
+    final json = jsonEncode(old.toJson());
+    final (p, m) = await pumpApp(tester, prefs: {
+      'record.v2.match.best.k30': json,
+      'galleryOwnedIds': ['0', '1'],
+    });
+    await tapText(tester, '成績・ランク');
+    await tester.tap(find.text('実践練習').last);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('空札 30%・全17問'), findsOneWidget);
+    expect(find.text('A'), findsOneWidget);
+    expect(find.text('S'), findsNothing);
+    expect(find.text('正答率 100 %'), findsOneWidget);
+    expect(find.text('平均 1.40 秒'), findsOneWidget);
+    expect(find.text('取得済み画像（A）'), findsOneWidget);
+    expect(p.getString('record.v2.match.best.k30'), json, reason: '保存値は書き換えない');
+    expect(p.getStringList('galleryOwnedIds'), ['0', '1']);
+    await leave(tester, m);
   });
 
   test('総出題数の表示に使う値', () {

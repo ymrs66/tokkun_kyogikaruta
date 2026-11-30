@@ -237,9 +237,12 @@ void main() {
   });
 
   group('実践練習の記録（Phase 4）', () {
+    /// [rank] を省略すると今の基準で判定したランク。指定すると、その値のまま保存する
+    /// （旧基準で判定して保存された記録を作るため）。
     PracticeRecord m({
-      Rank rank = Rank.B,
+      Rank? rank,
       int accuracy = 92,
+      int? avgMs = 2100,
       int karafuda = 30,
       bool reference = false,
       String? session,
@@ -248,9 +251,9 @@ void main() {
           mode: PracticeMode.match,
           memorizeSec: 60,
           memorizeUsedSec: 42,
-          rank: rank,
+          rank: rank ?? calcRank(accuracy, avgMs, mode: PracticeMode.match),
           accuracy: accuracy,
-          avgMs: 2100,
+          avgMs: avgMs,
           successCount: 11,
           deduction: 0,
           totalQuestions: 17,
@@ -297,17 +300,144 @@ void main() {
     });
 
     test('下回る結果では最高記録を変えない・同じ練習は二重に保存しない（R5）', () async {
-      await repo.save(m(rank: Rank.A, accuracy: 100, session: 'x'));
-      expect((await repo.save(m(rank: Rank.D, accuracy: 50))).bestUpdated, isFalse);
+      await repo.save(m(accuracy: 100, avgMs: 1500, session: 'x')); // A
+      expect((await repo.save(m(accuracy: 50))).bestUpdated, isFalse);
       expect(repo.loadMatchBest(30)!.rank, Rank.A);
-      expect((await repo.save(m(rank: Rank.D, accuracy: 0, session: 'y'))).duplicate, isFalse);
-      expect((await repo.save(m(rank: Rank.D, accuracy: 0, session: 'y'))).duplicate, isTrue);
+      expect(repo.loadMatchBest(30)!.sessionId, 'x');
+      expect((await repo.save(m(accuracy: 0, session: 'y'))).duplicate, isFalse);
+      expect((await repo.save(m(accuracy: 0, session: 'y'))).duplicate, isTrue);
     });
 
     test('mode のない既存の JSON は反応練習として読める（R3）', () {
       final json = rec(rank: Rank.B).toJson()..remove('mode');
       store.data[ScoreRepository.keyBestNormal] = jsonEncode(json);
       expect(repo.loadBest(RecordCategory.normal)!.mode, PracticeMode.reaction);
+    });
+
+    test('旧基準で保存した最高記録は、今の基準で再判定して読む（空札の割合ごと・プレイ記録はそのまま）', () {
+      // 1.12.0 の基準（S1.5／A2.0／B2.5／C3.5秒）で判定・保存された記録
+      final olds = {
+        0: m(rank: Rank.S, accuracy: 100, avgMs: 1400, karafuda: 0, session: 'o0'), // 新基準 A
+        30: m(rank: Rank.A, accuracy: 96, avgMs: 1900, karafuda: 30, session: 'o30'), // 新基準 B
+        50: m(rank: Rank.C, accuracy: 83, avgMs: 3200, karafuda: 50, session: 'o50'), // 新基準 D
+      };
+      olds.forEach((k, r) => store.data[ScoreRepository.keyMatchBest(k)] = jsonEncode(r.toJson()));
+      final raw = {for (final k in olds.keys) k: store.data[ScoreRepository.keyMatchBest(k)]};
+
+      const expected = {0: Rank.A, 30: Rank.B, 50: Rank.D};
+      for (final k in olds.keys) {
+        final r = repo.loadMatchBest(k)!;
+        final o = olds[k]!;
+        expect(r.rank, expected[k], reason: '空札 $k%');
+        expect(r.rank, calcRank(r.accuracy, r.avgMs, mode: PracticeMode.match));
+        // プレイ記録は変えない
+        expect(
+            [r.accuracy, r.avgMs, r.successCount, r.deduction, r.totalQuestions, r.karafudaPercent,
+             r.memorizeSec, r.memorizeUsedSec, r.sessionId, r.playedAt, r.counts, r.mode, r.isReference],
+            [o.accuracy, o.avgMs, o.successCount, o.deduction, o.totalQuestions, o.karafudaPercent,
+             o.memorizeSec, o.memorizeUsedSec, o.sessionId, o.playedAt, o.counts, o.mode, o.isReference]);
+        // 読むだけでは保存値を書き換えない
+        expect(store.data[ScoreRepository.keyMatchBest(k)], raw[k]);
+      }
+    });
+
+    test('新基準でも同じランクの記録・平均なしの記録はそのまま', () {
+      store.data[ScoreRepository.keyMatchBest(0)] =
+          jsonEncode(m(rank: Rank.B, accuracy: 92, avgMs: 1900, karafuda: 0).toJson());
+      store.data[ScoreRepository.keyMatchBest(30)] =
+          jsonEncode(m(rank: Rank.D, accuracy: 0, avgMs: null).toJson());
+      expect(repo.loadMatchBest(0)!.rank, Rank.B);
+      expect(repo.loadMatchBest(30)!.rank, Rank.D);
+      expect(repo.loadMatchBest(30)!.avgMs, isNull);
+    });
+
+    test('前回の結果も今の基準で再判定する', () {
+      store.data[ScoreRepository.keyMatchLast] =
+          jsonEncode(m(rank: Rank.S, accuracy: 100, avgMs: 1400, reference: true).toJson());
+      final last = repo.loadMatchLast()!;
+      expect(last.rank, Rank.A);
+      expect(last.isReference, isTrue);
+    });
+
+    test('旧基準の記録より取得時間が改善し、新基準で上回れば最高記録を更新する', () async {
+      // 旧基準 S（100%・1.4秒）→ 新基準では A
+      store.data[ScoreRepository.keyMatchBest(30)] =
+          jsonEncode(m(rank: Rank.S, accuracy: 100, avgMs: 1400, session: 'old').toJson());
+
+      // 同じ A で平均が遅い → 更新しない
+      var o = await repo.save(m(accuracy: 100, avgMs: 1450, session: 'slow'));
+      expect(o.bestUpdated, isFalse);
+      expect(o.previousBest!.rank, Rank.A, reason: '比較相手も新基準のランク');
+      expect(repo.loadMatchBest(30)!.sessionId, 'old');
+
+      // 同じ A で平均が速い → 更新する（旧基準の S のまま比べると更新されなかった）
+      o = await repo.save(m(accuracy: 100, avgMs: 1200, session: 'faster'));
+      expect(o.bestUpdated, isTrue);
+      expect(repo.loadMatchBest(30)!.sessionId, 'faster');
+      expect(repo.loadMatchBest(30)!.rank, Rank.A);
+
+      // 新基準の S → 更新する
+      o = await repo.save(m(accuracy: 100, avgMs: 950, session: 'S'));
+      expect(o.bestUpdated, isTrue);
+      expect(repo.loadMatchBest(30)!.rank, Rank.S);
+    });
+
+    test('旧基準の記録より正答率が上がり、新基準で上回れば更新する（他の割合には影響しない）', () async {
+      // 旧基準 A（95%・1.9秒）→ 新基準では B
+      store.data[ScoreRepository.keyMatchBest(0)] =
+          jsonEncode(m(rank: Rank.A, accuracy: 95, avgMs: 1900, karafuda: 0, session: 'old').toJson());
+      // 100%・1.9秒（新基準 B）：同じ B で正答率が高い → 更新（旧基準の A のまま比べると更新されなかった）
+      final o = await repo.save(m(accuracy: 100, avgMs: 1900, karafuda: 0, session: 'acc'));
+      expect(o.bestUpdated, isTrue);
+      expect(repo.loadMatchBest(0)!.sessionId, 'acc');
+      expect(repo.loadMatchBest(30), isNull);
+      expect(repo.loadMatchBest(50), isNull);
+    });
+
+    test('反応練習の記録は再判定しない・実践練習の保存で変わらない', () async {
+      // 反応練習：保存されたランク A（反応練習の基準で計算し直すと S になる値）
+      final reactionBest = rec(rank: Rank.A, accuracy: 100, avgMs: 1400);
+      store.data.addAll({
+        ScoreRepository.keyBestNormal: jsonEncode(reactionBest.toJson()),
+        ScoreRepository.keyLast: jsonEncode(reactionBest.toJson()),
+        'bestRank': 'A',
+        'bestAccuracy': 100,
+        'bestAvgSec': 1.4,
+      });
+      final before = Map.of(store.data);
+      store.data[ScoreRepository.keyMatchBest(30)] =
+          jsonEncode(m(rank: Rank.S, accuracy: 100, avgMs: 1400).toJson());
+      await repo.save(m(accuracy: 100, avgMs: 1200));
+      expect(repo.loadBest(RecordCategory.normal)!.rank, Rank.A);
+      expect(repo.loadLast()!.rank, Rank.A);
+      for (final k in before.keys) {
+        expect(store.data[k], before[k], reason: k);
+      }
+      expect(reactionBest.rejudged(), same(reactionBest));
+    });
+
+    test('再判定・最高記録の更新でギャラリーの獲得済み画像は変わらない', () async {
+      store.data.addAll({
+        ScoreRepository.keyMatchBest(30):
+            jsonEncode(m(rank: Rank.S, accuracy: 100, avgMs: 1400).toJson()),
+        'galleryOwnedIds': ['0', '1', '8'],
+      });
+      repo.loadMatchBest(30);
+      repo.loadMatchLast();
+      await repo.save(m(accuracy: 100, avgMs: 1200));
+      expect(store.data['galleryOwnedIds'], ['0', '1', '8']);
+    });
+
+    test('記録がない新規ユーザー：読み込みは null、初回の結果がそのまま最高記録になる', () async {
+      for (final k in [0, 30, 50]) {
+        expect(repo.loadMatchBest(k), isNull);
+      }
+      expect(repo.loadMatchLast(), isNull);
+      final o = await repo.save(m(accuracy: 100, avgMs: 1810));
+      expect(o.bestUpdated, isTrue);
+      expect(o.previousBest, isNull);
+      expect(repo.loadMatchBest(30)!.rank, Rank.B);
+      expect(store.data.keys.where((k) => !k.startsWith('record.v2.match.')), isEmpty);
     });
 
     test('成績リセットで両モードが消え、ギャラリー・設定は残る（R4）', () async {

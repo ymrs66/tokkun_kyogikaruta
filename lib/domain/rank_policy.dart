@@ -1,6 +1,7 @@
 // lib/domain/rank_policy.dart
 //
-// ランクの基準値は、このファイルの [RankPolicy.rules] の1か所にまとめる。
+// ランクの基準値は、このファイルの [RankPolicy.rules]（反応練習）と
+// [RankPolicy.matchRules]（実践練習）にまとめる。
 // 結果画面・遊び方・テストはここを参照する。
 
 enum Rank { S, A, B, C, D }
@@ -38,8 +39,14 @@ class RankPolicy {
     RankRule(Rank.C, minAccuracy: 80, maxAvgMs: 3500),
   ];
 
-  /// 実践練習のランク基準（Phase 4。暫定で反応練習と同じ値。個別に調整できる）
-  static const List<RankRule> matchRules = rules;
+  /// 実践練習のランク基準（正答率は反応練習と同じ、平均取得時間は0.5秒ずつ厳しい）
+  /// 実機確認で反応練習より高ランクを取りやすかったため、S 1.5／A 2.0／B 2.5／C 3.5秒から変更した。
+  static const List<RankRule> matchRules = [
+    RankRule(Rank.S, minAccuracy: 100, maxAvgMs: 1000),
+    RankRule(Rank.A, minAccuracy: 95, maxAvgMs: 1500),
+    RankRule(Rank.B, minAccuracy: 90, maxAvgMs: 2000),
+    RankRule(Rank.C, minAccuracy: 80, maxAvgMs: 3000),
+  ];
 
   /// 練習の種類ごとの基準
   static List<RankRule> rulesFor(PracticeMode mode) =>
