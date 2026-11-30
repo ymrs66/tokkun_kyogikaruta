@@ -255,6 +255,22 @@ void main() {
     expect(find.textContaining('「参考記録」になります'), findsOneWidget);
   });
 
+  testWidgets('遊び方：反応練習と実践練習のランク基準をそれぞれ表示する', (tester) async {
+    await pumpApp(tester);
+    await goTo(tester, '遊び方説明');
+    String row(int acc, String sec) => '正答率 $acc% 以上 かつ 平均取得 $sec 秒以内';
+    // 反応練習（変更なし）
+    final reaction = [row(100, '1.5'), row(95, '2'), row(90, '2.5'), row(80, '3.5')];
+    // 実践練習（今回の変更）
+    final match = [row(100, '1'), row(95, '1.5'), row(90, '2'), row(80, '3')];
+    for (final t in [...reaction, ...match]) {
+      await tester.scrollUntilVisible(find.text(t), 200,
+          scrollable: find.byType(Scrollable).last);
+      expect(find.text(t), findsOneWidget, reason: t);
+    }
+    expect(find.text(row(100, '2')), findsNothing);
+  });
+
   testWidgets('成績画面：記録が少なくても背景が画面いっぱい（BackgroundScaffold）', (tester) async {
     await pumpApp(tester, size: const Size(393, 852));
     await goTo(tester, '成績・ランク');

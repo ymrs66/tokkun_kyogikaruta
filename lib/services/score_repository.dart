@@ -136,12 +136,18 @@ class ScoreRepository {
   /// 前回の結果
   PracticeRecord? loadLast() => _readJson(keyLast);
 
-  /// 実践練習の最高記録（空札の割合別）
-  PracticeRecord? loadMatchBest(int karafudaPercent) =>
-      _readJson(keyMatchBest(karafudaPercent));
+  /// 実践練習の記録を読み、今のランク基準で判定し直す。
+  /// 保存済みのランクは保存時点の基準のもの（1.12.0 の基準 S1.5／A2.0／B2.5／C3.5秒など）なので、
+  /// 表示と最高記録の比較で新旧の基準が混ざらないよう、読み込むたびに正答率・平均から求め直す。
+  /// 保存値（JSON）は書き換えない。次に最高記録を更新したときに新しい記録で置き換わる。
+  PracticeRecord? _readMatch(String key) => _readJson(key)?.rejudged();
 
-  /// 実践練習の前回の結果
-  PracticeRecord? loadMatchLast() => _readJson(keyMatchLast);
+  /// 実践練習の最高記録（空札の割合別。ランクは今の基準で判定し直した値）
+  PracticeRecord? loadMatchBest(int karafudaPercent) =>
+      _readMatch(keyMatchBest(karafudaPercent));
+
+  /// 実践練習の前回の結果（ランクは今の基準で判定し直した値）
+  PracticeRecord? loadMatchLast() => _readMatch(keyMatchLast);
 
   /// 実践練習の結果を保存する（反応練習のキー・旧キーには触れない）。
   Future<SaveOutcome> _saveMatch(PracticeRecord record) async {
@@ -150,7 +156,7 @@ class ScoreRepository {
       return const SaveOutcome(bestUpdated: false, duplicate: true, failed: false);
     }
     final key = keyMatchBest(record.karafudaPercent);
-    final current = _readJson(key);
+    final current = loadMatchBest(record.karafudaPercent); // 今の基準で判定し直してから比べる
     var bestUpdated = false;
     var failed = false;
     if (isNewBest(record, current)) {

@@ -74,6 +74,33 @@ class PracticeRecord {
       ? null
       : (isLegacyTiming ? avgMs! + RankPolicy.legacyTimingOffsetMs : avgMs);
 
+  /// 実践練習の記録を、今のランク基準で判定し直した記録（正答率・平均などのプレイ記録はそのまま）。
+  /// 保存したときのランクは、その時点の基準で判定した値のため、基準を変えると古くなる。
+  /// 反応練習の記録は対象外（旧計測の記録があり、ランクは保存した値をそのまま使う）。
+  PracticeRecord rejudged() {
+    if (mode != PracticeMode.match) return this;
+    final current = calcRank(accuracy, avgMs, mode: mode);
+    if (current == rank) return this;
+    return PracticeRecord(
+      rank: current,
+      accuracy: accuracy,
+      avgMs: avgMs,
+      successCount: successCount,
+      deduction: deduction,
+      totalQuestions: totalQuestions,
+      karafudaPercent: karafudaPercent,
+      otetsukiPenalty: otetsukiPenalty,
+      timingVersion: timingVersion,
+      isReference: isReference,
+      sessionId: sessionId,
+      playedAt: playedAt,
+      counts: counts,
+      mode: mode,
+      memorizeSec: memorizeSec,
+      memorizeUsedSec: memorizeUsedSec,
+    );
+  }
+
   Map<String, Object?> toJson() => {
         'v': 2,
         'rank': rank.name,

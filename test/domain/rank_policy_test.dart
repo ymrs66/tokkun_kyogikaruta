@@ -27,7 +27,7 @@ PracticeRecord rec({
     );
 
 void main() {
-  group('ランクの境界値（暫定基準 S1.5／A2.0／B2.5／C3.5秒）', () {
+  group('反応練習：ランクの境界値（S1.5／A2.0／B2.5／C3.5秒。今回変更なし）', () {
     test('S：100% かつ 1500ms 以内（1500 は S、1501 は A）', () {
       expect(calcRank(100, 0), Rank.S);
       expect(calcRank(100, 1500), Rank.S);
@@ -56,6 +56,55 @@ void main() {
     test('基準値は1か所（RankPolicy.rules）にある', () {
       expect(RankPolicy.rules.map((r) => r.maxAvgMs), [1500, 2000, 2500, 3500]);
       expect(RankPolicy.rules.map((r) => r.minAccuracy), [100, 95, 90, 80]);
+    });
+    test('mode を明示しても省略しても同じ（反応練習）', () {
+      for (final (acc, ms) in [(100, 1500), (100, 1810), (95, 2000), (90, 2500), (80, 3500), (80, 3501)]) {
+        expect(calcRank(acc, ms, mode: PracticeMode.reaction), calcRank(acc, ms));
+      }
+      expect(calcRank(100, 1810), Rank.A); // 実践練習なら B になる値でも、反応練習は A のまま
+    });
+  });
+
+  group('実践練習：ランクの境界値（S1.0／A1.5／B2.0／C3.0秒）', () {
+    Rank m(int acc, int? ms) => calcRank(acc, ms, mode: PracticeMode.match);
+
+    test('正答率100%・平均1.81秒は B', () {
+      expect(m(100, 1810), Rank.B);
+    });
+    test('S：100% かつ 1000ms 以内（1000 は S、1001 は A）', () {
+      expect(m(100, 0), Rank.S);
+      expect(m(100, 1000), Rank.S);
+      expect(m(100, 1001), Rank.A);
+    });
+    test('A：95% 以上 かつ 1500ms 以内（1500 は A、1501 は B）', () {
+      expect(m(95, 1500), Rank.A);
+      expect(m(100, 1500), Rank.A);
+      expect(m(95, 1501), Rank.B);
+    });
+    test('B：90% 以上 かつ 2000ms 以内（2000 は B、2001 は C）', () {
+      expect(m(90, 2000), Rank.B);
+      expect(m(100, 2000), Rank.B);
+      expect(m(90, 2001), Rank.C);
+    });
+    test('C：80% 以上 かつ 3000ms 以内（3000 は C、3001 は D）', () {
+      expect(m(80, 3000), Rank.C);
+      expect(m(100, 3000), Rank.C);
+      expect(m(80, 3001), Rank.D);
+    });
+    test('正答率の条件も適用される（時間が速くても正答率が足りなければ下のランク）', () {
+      expect(m(99, 500), Rank.A); // 100% 未満は S にならない
+      expect(m(94, 500), Rank.B); // 95% 未満は A にならない
+      expect(m(89, 500), Rank.C); // 90% 未満は B にならない
+      expect(m(79, 500), Rank.D); // 80% 未満は D
+      expect(m(0, 0), Rank.D);
+    });
+    test('平均なし（正解0回）は D', () {
+      expect(m(100, null), Rank.D);
+    });
+    test('基準値（RankPolicy.matchRules）は反応練習と別の値', () {
+      expect(RankPolicy.matchRules.map((r) => r.maxAvgMs), [1000, 1500, 2000, 3000]);
+      expect(RankPolicy.matchRules.map((r) => r.minAccuracy), [100, 95, 90, 80]);
+      expect(RankPolicy.matchRules.map((r) => r.rank), [Rank.S, Rank.A, Rank.B, Rank.C]);
     });
   });
 

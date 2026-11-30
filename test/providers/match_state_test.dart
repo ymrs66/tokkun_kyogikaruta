@@ -506,7 +506,7 @@ void main() {
     test('結果の保存とギャラリー付与は1回だけ。空札の割合別のキーに保存', () {
       fakeAsync((fa) {
         final m = startMatch(fa, karafuda: 30);
-        playOut(fa, m, ms: 1200);
+        playOut(fa, m, ms: 900); // 実践練習の S は平均1.0秒以内
         var grants = 0;
         Future<(int?, bool)> grant(Rank r) async {
           grants++;

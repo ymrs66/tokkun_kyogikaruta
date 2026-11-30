@@ -168,16 +168,17 @@ void main() {
       expect(s.sameSide, 5);
       expect(s.accuracyPercent, 100);
     });
-    test('ランク：12枚・1.5秒 → S、12枚・2.0秒 → A、11枚・1.0秒 → B（A にならない）、10枚 → C', () {
-      expect(stats(correct: 12, ms: 1500).rank, Rank.S);
-      expect(stats(correct: 12, ms: 1501).rank, Rank.A);
-      expect(stats(correct: 12, ms: 2000).rank, Rank.A);
-      expect(stats(correct: 12, ms: 2001).rank, Rank.B);
-      expect(stats(correct: 11, ms: 1000).rank, Rank.B);
-      expect(stats(correct: 11, ms: 2500).rank, Rank.B);
-      expect(stats(correct: 11, ms: 2501).rank, Rank.C);
-      expect(stats(correct: 10, ms: 3500).rank, Rank.C);
-      expect(stats(correct: 10, ms: 3501).rank, Rank.D);
+    test('ランク：12枚・1.0秒 → S、12枚・1.5秒 → A、11枚・0.5秒 → B（A にならない）、10枚 → C', () {
+      expect(stats(correct: 12, ms: 1000).rank, Rank.S);
+      expect(stats(correct: 12, ms: 1001).rank, Rank.A);
+      expect(stats(correct: 12, ms: 1500).rank, Rank.A);
+      expect(stats(correct: 12, ms: 1501).rank, Rank.B);
+      expect(stats(correct: 12, ms: 1810).rank, Rank.B); // 100%・1.81秒
+      expect(stats(correct: 11, ms: 500).rank, Rank.B);
+      expect(stats(correct: 11, ms: 2000).rank, Rank.B);
+      expect(stats(correct: 11, ms: 2001).rank, Rank.C);
+      expect(stats(correct: 10, ms: 3000).rank, Rank.C);
+      expect(stats(correct: 10, ms: 3001).rank, Rank.D);
       expect(stats(correct: 9, ms: 500).rank, Rank.D);
     });
     test('表示する正答率とランクの判定に使う値が同じ', () {
